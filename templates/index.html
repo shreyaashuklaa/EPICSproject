@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Smart Agriculture – Soil & Crop</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 18px; }
+    h1 { margin-bottom: 4px; }
+    h2 { margin-top: 26px; }
+    .row { display:flex; flex-wrap:wrap; gap:18px; }
+    .card {
+      border:1px solid #ddd; border-radius:8px;
+      padding:12px; flex:1 1 320px;
+    }
+    video { width:100%; border-radius:6px; background:#333; }
+    button { padding:8px 12px; margin-top:6px; cursor:pointer; }
+    .result {
+      margin-top:8px; background:#f8f8f8;
+      padding:8px; border-radius:6px; min-height:40px;
+      font-size:14px;
+    }
+    .pred { margin:4px 0; }
+    .pred .label { font-weight:600; }
+    .pred .prob { margin-left:8px; color:#555; }
+    input[type="number"] { width:110px; margin:4px 6px 4px 0; }
+    .small { font-size:13px; color:#666; }
+  </style>
+</head>
+<body>
+  <h1>Smart Agriculture System</h1>
+  <p class="small">Soil classification (image) + Crop recommendation (NPK & environment).</p>
+
+  <!-- ========= SOIL SECTION ========= -->
+  <h2>Soil Classification</h2>
+  <div class="row">
+    <!-- Upload -->
+    <div class="card">
+      <h3>Upload Image</h3>
+      <form id="uploadForm" enctype="multipart/form-data">
+        <input id="fileInput" type="file" name="file" accept="image/*" />
+        <br>
+        <button type="submit">Upload & Predict</button>
+      </form>
+      <div id="uploadResult" class="result">No upload yet.</div>
+    </div>
+
+    <!-- Webcam -->
+    <div class="card">
+      <h3>Webcam Capture</h3>
+      <video id="video" autoplay playsinline muted></video>
+      <button id="captureBtn" disabled>Capture & Predict</button>
+      <div id="webcamResult" class="result">No capture yet.</div>
+    </div>
+  </div>
+
+  <!-- ========= CROP SECTION ========= -->
+  <h2>Crop Recommendation</h2>
+  <div class="card">
+    <p class="small">Enter N, P, K, Temperature, Humidity, pH & Rainfall.</p>
+    <div>
+      <input type="number" id="N" placeholder="N (Nitrogen)">
+      <input type="number" id="P" placeholder="P (Phosphorus)">
+      <input type="number" id="K" placeholder="K (Potassium)">
+      <br>
+      <input type="number" id="temperature" placeholder="Temperature (°C)">
+      <input type="number" id="humidity" placeholder="Humidity (%)">
+      <br>
+      <input type="number" id="ph" step="0.1" placeholder="pH">
+      <input type="number" id="rainfall" placeholder="Rainfall (mm)">
+      <br>
+      <button id="cropBtn">Recommend Crop</button>
+    </div>
+    <div id="cropResult" class="result">No crop prediction yet.</div>
+  </div>
+
+<script>
+// -------- helper: render top-3 soil predictions --------
+function renderTop3(containerId, data) {
+  const el = document.getElementById(containerId);
+  if (data.error) {
+    el.innerHTML = `<span style="color:#b00020">Error: ${data.error}</span>`;
+    return;
+  }
+  if (!data.top3 || !data.top3.length) {
+    el.innerHTML = "No prediction returned.";
+    return;
+  }
+  let html = "";
+  data.top3.forEach((t, i) => {
+    html += `<div class="pred">
+               <span class="label">#${i+1} ${t.label}</span>
+               <span class="prob">${(t.prob*100).toFixed(2)}%</span>
+             </div>`;
+  });
+  el.innerHTML = html;
+}
+
+// -------- Soil: Upload --------
+document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('fileInput');
+  if (!input.files.length) {
+    alert("Please choose an image first.");
+    return;
+  }
+  const fd = new FormData();
+  fd.append('file', input.files[0]);
+
+  document.getElementById('uploadResult').innerText = "Predicting...";
+  try {
+    const res = await fetch('/predict_upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    renderTop3('uploadResult', data);
+  } catch (err) {
+    document.getElementById('uploadResult').innerHTML =
+      `<span style="color:#b00020">${err.message}</span>`;
+  }
+});
+
+// -------- Soil: Webcam --------
+const video = document.getElementById('video');
+const captureBtn = document.getElementById('captureBtn');
+
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    video.srcObject = stream;
+    video.onloadedmetadata = () => { captureBtn.disabled = false; };
+  } catch (err) {
+    document.getElementById('webcamResult').innerHTML =
+      `<span style="color:#b00020">Webcam error: ${err.message}</span>`;
+  }
+}
+startCamera();
+
+function captureFrame() {
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth || 400;
+  canvas.height = video.videoHeight || 300;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', 0.9);
+  });
+}
+
+captureBtn.addEventListener('click', async () => {
+  document.getElementById('webcamResult').innerText = "Predicting...";
+  try {
+    const blob = await captureFrame();
+    const fd = new FormData();
+    fd.append('file', blob, 'capture.jpg');
+
+    const res = await fetch('/predict_upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    renderTop3('webcamResult', data);
+  } catch (err) {
+    document.getElementById('webcamResult').innerHTML =
+      `<span style="color:#b00020">${err.message}</span>`;
+  }
+});
+
+// -------- Crop Recommendation --------
+document.getElementById('cropBtn').addEventListener('click', async () => {
+  const payload = {
+    N: Number(document.getElementById('N').value),
+    P: Number(document.getElementById('P').value),
+    K: Number(document.getElementById('K').value),
+    temperature: Number(document.getElementById('temperature').value),
+    humidity: Number(document.getElementById('humidity').value),
+    ph: Number(document.getElementById('ph').value),
+    rainfall: Number(document.getElementById('rainfall').value)
+  };
+
+  document.getElementById('cropResult').innerText = "Predicting...";
+  try {
+    const res = await fetch('/predict_crop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data.error) {
+      document.getElementById('cropResult').innerHTML =
+        `<span style="color:#b00020">${data.error}</span>`;
+    } else {
+      document.getElementById('cropResult').innerHTML =
+        `<strong>Recommended Crop:</strong> ${data.recommended_crop}`;
+    }
+  } catch (err) {
+    document.getElementById('cropResult').innerHTML =
+      `<span style="color:#b00020">${err.message}</span>`;
+  }
+});
+</script>
+</body>
+</html>

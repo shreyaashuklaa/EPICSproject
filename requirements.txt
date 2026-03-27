@@ -1,0 +1,6 @@
+joblib
+Flask
+tensorflow==2.12.0
+numpy
+pillow
+opencv-python
